@@ -31,22 +31,22 @@ def validate_outputs() -> list:
     bp = ROOT / "best-practices" / "BEST_PRACTICES.md"
     if not bp.exists():
         issues.append("❌ BEST_PRACTICES.md not generated")
-    elif len(bp.read_text()) < 500:
+    elif len(bp.read_text(encoding="utf-8")) < 500:
         issues.append("❌ BEST_PRACTICES.md seems too short")
     else:
-        print(f"✅ BEST_PRACTICES.md generated ({len(bp.read_text())} chars)")
+        print(f"✅ BEST_PRACTICES.md generated ({len(bp.read_text(encoding='utf-8'))} chars)")
 
     op = ROOT / "onboarding" / "NEW_PROJECT.md"
     if not op.exists():
         issues.append("❌ NEW_PROJECT.md not generated")
     else:
-        print(f"✅ NEW_PROJECT.md generated ({len(op.read_text())} chars)")
+        print(f"✅ NEW_PROJECT.md generated ({len(op.read_text(encoding='utf-8'))} chars)")
 
     for project_dir in (ROOT / "projects").iterdir():
         ll = project_dir / "LESSONS_LEARNED.md"
         if not ll.exists():
             issues.append(f"❌ {project_dir.name}/LESSONS_LEARNED.md missing")
-        elif len(ll.read_text()) < 200:
+        elif len(ll.read_text(encoding="utf-8")) < 200:
             issues.append(f"⚠️  {project_dir.name}/LESSONS_LEARNED.md seems thin")
         else:
             print(f"✅ {project_dir.name}/LESSONS_LEARNED.md present")

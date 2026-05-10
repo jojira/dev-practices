@@ -2,8 +2,15 @@
 Compares each skill against current BEST_PRACTICES.md and proposes updates.
 Usage: python tools/update_skills.py
 """
+import io
+import sys
 import pathlib
 import anthropic
+
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
+elif sys.stdout.encoding and sys.stdout.encoding.lower() != "utf-8":
+    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 
 SKILLS_DIR = pathlib.Path(__file__).parent.parent / "skills"
 BEST_PRACTICES = pathlib.Path(__file__).parent.parent / "best-practices" / "BEST_PRACTICES.md"

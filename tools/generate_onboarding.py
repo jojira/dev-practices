@@ -1,70 +1,59 @@
 """
-generate_onboarding.py — generate a project-specific onboarding document
-by combining NEW_PROJECT.md with relevant skills and existing lessons.
+Generate a tailored NEW_PROJECT.md onboarding checklist for a specific project type.
 
-Usage:
-    python tools/generate_onboarding.py --project herb-drug-checker
-    python tools/generate_onboarding.py --project regime-flip-indicator --skills railway-fastapi-react yfinance-scanner qa-agent
-    python tools/generate_onboarding.py --project my-new-project --out onboarding.md
+Usage: python tools/generate_onboarding.py --type "fastapi-react-railway"
 """
-
 import argparse
-import sys
-from pathlib import Path
+import pathlib
+import anthropic
 
-REPO_ROOT = Path(__file__).parent.parent
+SKILLS_DIR = pathlib.Path(__file__).parent.parent / "skills"
+BEST_PRACTICES = pathlib.Path(__file__).parent.parent / "best-practices" / "BEST_PRACTICES.md"
+OUTPUT = pathlib.Path(__file__).parent.parent / "onboarding" / "NEW_PROJECT.md"
 
-
-def read_file(path: Path) -> str:
-    return path.read_text(encoding="utf-8") if path.exists() else ""
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Generate project onboarding doc")
-    parser.add_argument("--project", required=True, help="Project name (matches projects/ directory)")
-    parser.add_argument("--skills", nargs="*", help="Skill names to include")
-    parser.add_argument("--out", help="Output file path (default: stdout)")
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--type", required=True, help="Project type description")
     args = parser.parse_args()
 
-    parts = []
+    skills_content = ""
+    for skill_dir in SKILLS_DIR.iterdir():
+        skill_file = skill_dir / "SKILL.md"
+        if skill_file.exists():
+            skills_content += f"\n\n## {skill_dir.name}\n\n{skill_file.read_text()}"
 
-    # Base onboarding checklist
-    base = read_file(REPO_ROOT / "onboarding" / "NEW_PROJECT.md")
-    if base:
-        parts.append(f"# Onboarding: {args.project}\n\n{base}")
+    best_practices = BEST_PRACTICES.read_text() if BEST_PRACTICES.exists() else ""
 
-    # Project-specific lessons (if the project already exists)
-    lessons_path = REPO_ROOT / "projects" / args.project / "LESSONS_LEARNED.md"
-    lessons = read_file(lessons_path)
-    if lessons and "No entries yet" not in lessons:
-        parts.append(f"# Prior Lessons — {args.project}\n\n{lessons}")
+    client = anthropic.Anthropic()
+    response = client.messages.create(
+        model="claude-sonnet-4-20250514",
+        max_tokens=3000,
+        messages=[{
+            "role": "user",
+            "content": f"""Generate a NEW_PROJECT.md onboarding checklist for a {args.type} project.
 
-    # Requested skills
-    if args.skills:
-        skill_parts = []
-        for skill_name in args.skills:
-            skill_path = REPO_ROOT / "skills" / skill_name / "SKILL.md"
-            content = read_file(skill_path)
-            if content:
-                skill_parts.append(f"## {skill_name}\n\n{content}")
-            else:
-                print(f"  Warning: skill '{skill_name}' not found", file=sys.stderr)
-        if skill_parts:
-            parts.append("# Relevant Skills\n\n" + "\n\n---\n\n".join(skill_parts))
+Use the following skills and best practices as your source of truth.
 
-    # Best practices (always include)
-    bp = read_file(REPO_ROOT / "best-practices" / "BEST_PRACTICES.md")
-    if bp:
-        parts.append(f"# Best Practices\n\n{bp}")
+BEST PRACTICES:
+{best_practices}
 
-    output = "\n\n---\n\n".join(parts)
+AVAILABLE SKILLS:
+{skills_content}
 
-    if args.out:
-        Path(args.out).write_text(output, encoding="utf-8")
-        print(f"Written to {args.out} ({len(output):,} chars)")
-    else:
-        sys.stdout.write(output)
+Produce a checklist with:
+1. Project setup steps (in order)
+2. Required files to create
+3. Common gotchas to watch for
+4. First-hour checklist
+5. Pre-deploy checklist
 
+Be specific and actionable. Include exact commands and code snippets."""
+        }]
+    )
+
+    OUTPUT.parent.mkdir(exist_ok=True)
+    OUTPUT.write_text(response.content[0].text)
+    print(f"[onboarding] Generated {OUTPUT}")
 
 if __name__ == "__main__":
     main()

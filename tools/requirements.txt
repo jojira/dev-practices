@@ -1,2 +1,2 @@
-# No external dependencies required — all tools use stdlib only.
-# If future tools need packages, add them here.
+anthropic>=0.25.0
+requests>=2.31.0

@@ -20,13 +20,13 @@ def main():
     for skill_dir in SKILLS_DIR.iterdir():
         skill_file = skill_dir / "SKILL.md"
         if skill_file.exists():
-            skills_content += f"\n\n## {skill_dir.name}\n\n{skill_file.read_text()}"
+            skills_content += f"\n\n## {skill_dir.name}\n\n{skill_file.read_text(encoding='utf-8')}"
 
-    best_practices = BEST_PRACTICES.read_text() if BEST_PRACTICES.exists() else ""
+    best_practices = BEST_PRACTICES.read_text(encoding="utf-8") if BEST_PRACTICES.exists() else ""
 
     client = anthropic.Anthropic()
     response = client.messages.create(
-        model="claude-sonnet-4-20250514",
+        model="claude-sonnet-4-6",
         max_tokens=3000,
         messages=[{
             "role": "user",
@@ -52,7 +52,7 @@ Be specific and actionable. Include exact commands and code snippets."""
     )
 
     OUTPUT.parent.mkdir(exist_ok=True)
-    OUTPUT.write_text(response.content[0].text)
+    OUTPUT.write_text(response.content[0].text, encoding="utf-8")
     print(f"[onboarding] Generated {OUTPUT}")
 
 if __name__ == "__main__":

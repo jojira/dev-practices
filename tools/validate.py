@@ -5,10 +5,16 @@ Runs the full pipeline and produces a validation report.
 Usage: python tools/validate.py --projects regime-flip-indicator trading-for-dummies
 """
 import argparse
+import io
 import pathlib
 import subprocess
 import sys
 from datetime import datetime
+
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
+elif sys.stdout.encoding and sys.stdout.encoding.lower() != "utf-8":
+    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 
 ROOT = pathlib.Path(__file__).parent.parent
 

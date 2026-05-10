@@ -19,7 +19,7 @@ def load_all_lessons() -> dict:
     for project_dir in PROJECTS_DIR.iterdir():
         lessons_file = project_dir / "LESSONS_LEARNED.md"
         if lessons_file.exists():
-            lessons[project_dir.name] = lessons_file.read_text()
+            lessons[project_dir.name] = lessons_file.read_text(encoding="utf-8")
     return lessons
 
 def synthesize_with_claude(lessons: dict) -> str:
@@ -32,7 +32,7 @@ def synthesize_with_claude(lessons: dict) -> str:
     )
 
     response = client.messages.create(
-        model="claude-sonnet-4-20250514",
+        model="claude-sonnet-4-6",
         max_tokens=4000,
         messages=[{
             "role": "user",
@@ -68,11 +68,11 @@ def update_best_practices(content: str):
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     if BEST_PRACTICES_FILE.exists():
         archive = HISTORY_DIR / f"BEST_PRACTICES_{timestamp}.md"
-        archive.write_text(BEST_PRACTICES_FILE.read_text())
+        archive.write_text(BEST_PRACTICES_FILE.read_text(encoding="utf-8"), encoding="utf-8")
 
     # Write new version
     BEST_PRACTICES_FILE.parent.mkdir(exist_ok=True)
-    BEST_PRACTICES_FILE.write_text(content)
+    BEST_PRACTICES_FILE.write_text(content, encoding="utf-8")
     print(f"[coalesce] Updated BEST_PRACTICES.md")
 
 def main():

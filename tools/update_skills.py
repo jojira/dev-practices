@@ -11,7 +11,7 @@ BEST_PRACTICES = pathlib.Path(__file__).parent.parent / "best-practices" / "BEST
 def check_skill(skill_name: str, skill_content: str, best_practices: str) -> str:
     client = anthropic.Anthropic()
     response = client.messages.create(
-        model="claude-sonnet-4-20250514",
+        model="claude-sonnet-4-6",
         max_tokens=2000,
         messages=[{
             "role": "user",
@@ -38,14 +38,14 @@ def main():
         print("[update_skills] No BEST_PRACTICES.md found — run coalesce.py first")
         return
 
-    best_practices = BEST_PRACTICES.read_text()
+    best_practices = BEST_PRACTICES.read_text(encoding="utf-8")
 
     for skill_dir in SKILLS_DIR.iterdir():
         skill_file = skill_dir / "SKILL.md"
         if not skill_file.exists():
             continue
         print(f"\n[update_skills] Checking {skill_dir.name}...")
-        result = check_skill(skill_dir.name, skill_file.read_text(), best_practices)
+        result = check_skill(skill_dir.name, skill_file.read_text(encoding="utf-8"), best_practices)
         print(result)
         print("-" * 60)
 

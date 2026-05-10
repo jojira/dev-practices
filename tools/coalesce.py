@@ -1,87 +1,91 @@
 """
-coalesce.py — merge all SKILL.md and LESSONS_LEARNED.md files into a single
-context document suitable for pasting into a new Claude Code session.
+Coalesce Agent — reads LESSONS_LEARNED.md from all registered projects,
+calls Claude API to synthesize patterns, updates BEST_PRACTICES.md.
 
-Usage:
-    python tools/coalesce.py                  # full output to stdout
-    python tools/coalesce.py --skills-only    # skills only
-    python tools/coalesce.py --project herb-drug-checker  # one project
-    python tools/coalesce.py --out context.md             # write to file
+Usage: python tools/coalesce.py
+Auto-triggered: after each QA run via qa_agent.py
 """
+import os
+import json
+import pathlib
+from datetime import datetime
 
-import argparse
-import sys
-from pathlib import Path
+PROJECTS_DIR = pathlib.Path(__file__).parent.parent / "projects"
+BEST_PRACTICES_FILE = pathlib.Path(__file__).parent.parent / "best-practices" / "BEST_PRACTICES.md"
+HISTORY_DIR = pathlib.Path(__file__).parent.parent / "best-practices" / "history"
 
-REPO_ROOT = Path(__file__).parent.parent
+def load_all_lessons() -> dict:
+    lessons = {}
+    for project_dir in PROJECTS_DIR.iterdir():
+        lessons_file = project_dir / "LESSONS_LEARNED.md"
+        if lessons_file.exists():
+            lessons[project_dir.name] = lessons_file.read_text()
+    return lessons
 
+def synthesize_with_claude(lessons: dict) -> str:
+    import anthropic
+    client = anthropic.Anthropic()
 
-def collect_skills() -> list[tuple[str, str]]:
-    results = []
-    for skill_dir in sorted((REPO_ROOT / "skills").iterdir()):
-        md = skill_dir / "SKILL.md"
-        if md.exists():
-            results.append((skill_dir.name, md.read_text(encoding="utf-8")))
-    return results
+    lessons_text = "\n\n---\n\n".join(
+        f"## Project: {name}\n\n{content}"
+        for name, content in lessons.items()
+    )
 
+    response = client.messages.create(
+        model="claude-sonnet-4-20250514",
+        max_tokens=4000,
+        messages=[{
+            "role": "user",
+            "content": f"""You are a senior software architect analyzing lessons learned across multiple projects.
 
-def collect_lessons(project: str | None = None) -> list[tuple[str, str]]:
-    results = []
-    projects_dir = REPO_ROOT / "projects"
-    dirs = [projects_dir / project] if project else sorted(projects_dir.iterdir())
-    for proj_dir in dirs:
-        md = proj_dir / "LESSONS_LEARNED.md"
-        if md.exists():
-            content = md.read_text(encoding="utf-8")
-            if "*No entries yet*" not in content and "No entries yet" not in content:
-                results.append((proj_dir.name, content))
-    return results
+Read the following lessons learned from different projects and synthesize them into a refined best practices document.
 
+For each pattern:
+1. Identify if it appears in multiple projects (higher confidence)
+2. Note any conflicts between projects
+3. Provide a clear, actionable recommendation
+4. Include code examples where relevant
 
-def collect_best_practices() -> str:
-    bp = REPO_ROOT / "best-practices" / "BEST_PRACTICES.md"
-    return bp.read_text(encoding="utf-8") if bp.exists() else ""
+Format as a markdown document with sections:
+- Architecture Patterns
+- Database Patterns
+- Deployment Patterns
+- Testing Patterns
+- Common Pitfalls
+- Recommended Project Structure
 
+LESSONS LEARNED:
+{lessons_text}
 
-def build_output(skills_only: bool = False, project: str | None = None) -> str:
-    parts = []
+Produce BEST_PRACTICES.md content only, no preamble."""
+        }]
+    )
+    return response.content[0].text
 
-    if not skills_only:
-        bp = collect_best_practices()
-        if bp:
-            parts.append("# Best Practices\n\n" + bp)
+def update_best_practices(content: str):
+    # Archive current version
+    HISTORY_DIR.mkdir(exist_ok=True)
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    if BEST_PRACTICES_FILE.exists():
+        archive = HISTORY_DIR / f"BEST_PRACTICES_{timestamp}.md"
+        archive.write_text(BEST_PRACTICES_FILE.read_text())
 
-    skills = collect_skills()
-    if skills:
-        parts.append("# Skills\n")
-        for name, content in skills:
-            parts.append(f"## Skill: {name}\n\n{content}")
+    # Write new version
+    BEST_PRACTICES_FILE.parent.mkdir(exist_ok=True)
+    BEST_PRACTICES_FILE.write_text(content)
+    print(f"[coalesce] Updated BEST_PRACTICES.md")
 
-    if not skills_only:
-        lessons = collect_lessons(project)
-        if lessons:
-            parts.append("# Lessons Learned\n")
-            for name, content in lessons:
-                parts.append(f"## Project: {name}\n\n{content}")
+def main():
+    print("[coalesce] Loading lessons from all projects...")
+    lessons = load_all_lessons()
+    if not lessons:
+        print("[coalesce] No lessons found — add projects to projects/ folder")
+        return
 
-    return "\n\n---\n\n".join(parts)
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Coalesce dev-practices into one doc")
-    parser.add_argument("--skills-only", action="store_true")
-    parser.add_argument("--project", help="Only include one project's lessons")
-    parser.add_argument("--out", help="Write output to this file instead of stdout")
-    args = parser.parse_args()
-
-    output = build_output(skills_only=args.skills_only, project=args.project)
-
-    if args.out:
-        Path(args.out).write_text(output, encoding="utf-8")
-        print(f"Written to {args.out} ({len(output)} chars)")
-    else:
-        sys.stdout.write(output)
-
+    print(f"[coalesce] Synthesizing {len(lessons)} projects with Claude...")
+    refined = synthesize_with_claude(lessons)
+    update_best_practices(refined)
+    print("[coalesce] Done.")
 
 if __name__ == "__main__":
     main()

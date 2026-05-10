@@ -1,67 +1,78 @@
 # Lessons Learned — Regime Flip Indicator
 
-**Stack:** FastAPI + React (CRA) + PostgreSQL + APScheduler + Railway  
-**Domain:** Market regime classification using RSI and EMA signals  
+## Project type: FastAPI + React + Railway + PostgreSQL
 
----
+## Architecture
 
-## Deployment
+### ✅ FastAPI serving React static files
+Serving the React build from FastAPI on Railway eliminates CORS issues and simplifies deployment to one service. Use `StaticFiles` mount + catch-all route. Set `API_URL = ""` in React for relative URLs.
 
-**Commit the CRA build to git.**
-Railway does not reliably run `npm build` at deploy time. Committing `backend/static/` is required. Learned this when the deployed app showed a blank page — Railway was serving a missing index.html.
+### ✅ APScheduler inside FastAPI lifespan
+Running the scheduler in the FastAPI process is sufficient for twice-daily jobs. Use `BackgroundScheduler` with `CronTrigger`. No separate worker needed.
 
-**The catch-all route breaks asset-manifest.json.**
-`/{full_path:path}` returns HTML for every unmatched path, including `/asset-manifest.json`. The QA agent initially tried to fetch the manifest to get the JS bundle path — it received HTML and crashed. Fix: regex the `src=` attribute from the index.html response directly.
-
-**Railway redeployments take ~3 minutes.**
-Do not poll `/api/health` to confirm a frontend update — it returns 200 even from a stale deployment. Poll the JS bundle hash in the HTML instead.
-
----
-
-## Background Jobs
-
-**Silent exceptions in scan loops caused invisible data gaps.**
-The original scheduler swallowed per-ticker DB errors silently. 40 tickers scanned, 30 written — no log evidence of the failures. Fix: wrap each `insert_scan()` in its own try/except with `logger.error(..., exc_info=True)`.
-
-**Dual schedule (9:30 AM + 4:30 PM ET) gives better coverage.**
-The initial single 4:30 PM ET job meant the dashboard showed stale data all morning. Adding a 9:30 AM ET job (market open) doubled scan freshness without adding complexity.
-
----
-
-## Scanner
-
-**Crypto tickers return zero prices via `yf.download()` multi-index mode.**
-BTC-USD and SOL-USD failed to show price data because column flattening collapsed the Close column to zeros for some ticker types. Fix: `_safe_download()` with a `yf.Ticker(symbol).history()` fallback when the Close column is all zeros.
-
-**Futures tickers (`GC=F`, `SI=F`) work in yfinance with the same fallback.**
-Gold and Silver futures use the front-month contract. The `=F` suffix is valid yfinance syntax. The `_safe_download()` fallback handles them reliably.
-
----
-
-## Frontend
-
-**CSS `order` cannot reach into nested divs.**
-The mobile header restructure required the add-btn to move from row 2 to row 1. Since it was inside `header-right > header-actions`, CSS order on the parent div couldn't move it independently. Fix: restructure JSX so `add-btn` is a direct child of `app-header`, enabling CSS order to work.
-
-**A-Z sort mode was never wired to any UI toggle.**
-`SORT_MODES = ['bull-bear', 'bear-bull', 'a-z']` was in the code but `cycleSort()` cycled through all three modes silently. No button or label exposed it to users, and it added bundle size. Removed in T020 cleanup.
-
----
-
-## QA
-
-**T012 initially used asset-manifest.json — wrong.**
-See catch-all route note above. Rewrote T012 to extract the JS path from the HTML src attribute with a regex.
-
-**T011 initially checked for "regime" text in the HTML — wrong.**
-CRA shell HTML has no app content — it's all in the JS bundle. The HTML only has `<div id="root">`. Fixed the assertion.
-
-**T007/T008/T009 failed because the symbols weren't in the watchlist.**
-Tests checked for BTC-USD, SOL-USD, ADBE — but those tickers hadn't been added to the DB watchlist yet. Always add required tickers and trigger a scan before asserting on price data.
-
----
+### ❌ Committing frontend build to repo
+Committing `backend/static/` works but creates noise. Better: configure nixpacks to build frontend during Railway deploy.
 
 ## Database
 
-**`asset_type` CHECK constraint blocked commodity tickers.**
-The watchlist table had `CHECK (asset_type IN ('equity', 'crypto'))`. Adding `GC=F` as `'commodity'` failed silently. Fix: `DROP CONSTRAINT IF EXISTS watchlist_asset_type_check`.
+### ❌ Manual schema creation caused column drift
+Created tables manually in TablePlus, then wrote code with different column names. Cost 3+ hours debugging.
+**Fix:** Always use migrations from day one. Never create tables manually.
+
+### ❌ Reserved/ambiguous column names
+Used `timestamp` as a column name — conflicts with SQL reserved words in some contexts. Used `active` instead of `is_active`. Used `from_regime`/`to_regime` in table but `prev_regime`/`new_regime` in code.
+**Fix:** Use `created_at`, `scanned_at`, `is_active`, `prev_X`/`new_X` consistently.
+
+### ❌ Railway Database tab unreliable for DDL
+Railway's query editor appends `LIMIT 100` to queries, breaking DDL with `LIMIT`. Also silently fails some INSERTs.
+**Fix:** Use debug API endpoints for schema inspection and changes.
+
+### ❌ Asset type CHECK constraint blocked inserts
+Original table had `CHECK (asset_type IN ('stock', 'crypto'))` but code sent `'equity'`. Silent failure.
+**Fix:** Either drop constraints or ensure code matches constraint values from day one.
+
+## Deployment
+
+### ❌ .env.local baking localhost into production build
+Frontend `.env.local` with `REACT_APP_API_URL=http://localhost:8000` was overriding code changes during build.
+**Fix:** Delete `.env.local` before production builds. Use `API_URL = ""` hardcoded for Railway.
+
+### ❌ Environment variable on wrong Railway service
+Added `DATABASE_URL` to Postgres service instead of backend service.
+**Fix:** Use Railway's variable reference system to link services. Verify variables are on the correct service.
+
+### ✅ railway.toml prevents build confusion
+Adding `backend/railway.toml` with explicit nixpacks builder and start command prevented Railway from guessing incorrectly.
+
+## Data
+
+### ✅ _flatten_columns() is always required for yfinance
+yfinance sometimes returns MultiIndex columns for single ticker downloads. Always call `_flatten_columns()` after `yf.download()`.
+
+### ✅ Crypto tickers: BTC-USD, SOL-USD format
+Standard yfinance format for crypto. Commodities use futures format: `GC=F` (Gold), `SI=F` (Silver).
+
+### ❌ Watchlist vs frontend seeded tickers are separate
+Frontend `SEEDED_TICKERS` constant is display-only. Database watchlist must be populated separately via API. Users adding tickers via UI button must hit the API — frontend state alone doesn't persist.
+**Fix:** On app load, seed missing tickers to DB automatically, or make the Add Ticker flow more obvious.
+
+## QA
+
+### ✅ QA spec as living document works well
+Separating spec from runner means non-technical stakeholders can read and update tests.
+
+### ❌ Weakening QA tests instead of fixing root cause
+When BTC-USD/SOL-USD weren't in watchlist, tests were updated to use different tickers instead of fixing the missing data.
+**Fix:** QA tests should reflect desired reality. Fix the data/code, not the test.
+
+### ✅ Per-ticker error logging in scheduler
+Adding try/except per ticker in the scan loop (instead of one outer try/except) reveals which specific tickers fail without killing the entire scan run. Silent outer exceptions caused data gaps with no log evidence.
+
+### ❌ /api/health is wrong signal for frontend deploy verification
+`/api/health` returns 200 as soon as the Python process starts (~30s after push). The static frontend files take ~3 minutes. Always poll the JS bundle hash from the HTML `src=` attribute to confirm a frontend deploy landed.
+
+### ❌ asset-manifest.json unreachable via HTTP
+FastAPI catch-all `/{full_path:path}` returns `index.html` for every unmatched path, including `/asset-manifest.json`. Fetching the manifest returns HTML, not JSON. Always extract the JS bundle URL by regex on the HTML `src=` attribute.
+
+### ❌ CSS order cannot reach into nested divs
+Moving the add-btn from row 2 to row 1 on mobile required JSX restructuring. Since it was nested inside `header-right > header-actions`, CSS `order` on the outer element couldn't independently reposition it. Fix: make `add-btn` a direct child of `app-header`.

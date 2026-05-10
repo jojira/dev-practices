@@ -1,83 +1,53 @@
 """
-update_skills.py — add or overwrite a skill from stdin or a file.
-
-Usage:
-    python tools/update_skills.py railway-fastapi-react          # open editor
-    python tools/update_skills.py my-new-skill --from file.md    # from file
-    cat notes.md | python tools/update_skills.py my-skill --stdin
-    python tools/update_skills.py --list                          # show all skills
+Compares each skill against current BEST_PRACTICES.md and proposes updates.
+Usage: python tools/update_skills.py
 """
+import pathlib
+import anthropic
 
-import argparse
-import subprocess
-import sys
-from pathlib import Path
+SKILLS_DIR = pathlib.Path(__file__).parent.parent / "skills"
+BEST_PRACTICES = pathlib.Path(__file__).parent.parent / "best-practices" / "BEST_PRACTICES.md"
 
-REPO_ROOT = Path(__file__).parent.parent
-SKILLS_DIR = REPO_ROOT / "skills"
+def check_skill(skill_name: str, skill_content: str, best_practices: str) -> str:
+    client = anthropic.Anthropic()
+    response = client.messages.create(
+        model="claude-sonnet-4-20250514",
+        max_tokens=2000,
+        messages=[{
+            "role": "user",
+            "content": f"""Compare this skill against the current best practices.
 
-SKILL_TEMPLATE = """# Skill: {name}
+Identify:
+1. Anything in the skill that contradicts best practices
+2. Anything in best practices that should be added to the skill
+3. Rate alignment: HIGH / MEDIUM / LOW
 
-## What this covers
-TODO
+SKILL ({skill_name}):
+{skill_content}
 
-## Key pattern
+BEST PRACTICES:
+{best_practices}
 
-```python
-# TODO
-```
+Be concise. List specific line-level changes needed, if any."""
+        }]
+    )
+    return response.content[0].text
 
-## Gotchas
-- TODO
-"""
-
-
-def list_skills() -> None:
-    for d in sorted(SKILLS_DIR.iterdir()):
-        if (d / "SKILL.md").exists():
-            first_line = (d / "SKILL.md").read_text(encoding="utf-8").splitlines()[0]
-            print(f"  {d.name:30s}  {first_line.lstrip('# ')}")
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Add or update a skill")
-    parser.add_argument("name", nargs="?", help="Skill directory name (kebab-case)")
-    parser.add_argument("--from", dest="from_file", help="Read skill content from file")
-    parser.add_argument("--stdin", action="store_true", help="Read skill content from stdin")
-    parser.add_argument("--list", action="store_true", help="List all skills")
-    args = parser.parse_args()
-
-    if args.list:
-        list_skills()
+def main():
+    if not BEST_PRACTICES.exists():
+        print("[update_skills] No BEST_PRACTICES.md found — run coalesce.py first")
         return
 
-    if not args.name:
-        parser.print_help()
-        sys.exit(1)
+    best_practices = BEST_PRACTICES.read_text()
 
-    skill_dir = SKILLS_DIR / args.name
-    skill_dir.mkdir(parents=True, exist_ok=True)
-    skill_file = skill_dir / "SKILL.md"
-
-    if args.stdin:
-        content = sys.stdin.read()
-    elif args.from_file:
-        content = Path(args.from_file).read_text(encoding="utf-8")
-    elif skill_file.exists():
-        # Open existing file in editor
-        editor = "notepad" if sys.platform == "win32" else (
-            subprocess.run(["git", "config", "core.editor"], capture_output=True, text=True).stdout.strip()
-            or "nano"
-        )
-        subprocess.run([editor, str(skill_file)])
-        return
-    else:
-        content = SKILL_TEMPLATE.format(name=args.name.replace("-", " ").title())
-
-    skill_file.write_text(content, encoding="utf-8")
-    print(f"Written: {skill_file}")
-    print(f"  git add {skill_file.relative_to(REPO_ROOT)} && git commit -m 'skill: update {args.name}'")
-
+    for skill_dir in SKILLS_DIR.iterdir():
+        skill_file = skill_dir / "SKILL.md"
+        if not skill_file.exists():
+            continue
+        print(f"\n[update_skills] Checking {skill_dir.name}...")
+        result = check_skill(skill_dir.name, skill_file.read_text(), best_practices)
+        print(result)
+        print("-" * 60)
 
 if __name__ == "__main__":
     main()
